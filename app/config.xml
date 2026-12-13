@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget id="org.homebrew.chess"
+        version="1.0.0"
+        viewmodes="application"
+        xmlns="http://www.w3.org/ns/widgets"
+        xmlns:kindle="http://kindle.amazon.com/ns/widget-extensions">
+    <name xml:lang="en">Chess</name>
+    <description xml:lang="en">Chess and Tactics Puzzles for Kindle Scribe</description>
+    <content src="index.html" />
+    <kindle:features>
+        <kindle:feature name="chrome" value="yes" />
+        <kindle:feature name="appmgr" value="yes" />
+    </kindle:features>
+    <kindle:settings>
+        <kindle:asset key="LocalStorageQuota" value="10485760" />
+        <kindle:asset key="internetRequired" value="false" />
+        <kindle:asset key="saveContext" value="true" />
+    </kindle:settings>
+</widget>
