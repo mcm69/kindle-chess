@@ -112,6 +112,42 @@ addTest('shouldAcceptDraw respects move count and evaluation', function (done) {
     done();
 });
 
+addTest('Reported turn-17 FEN finishes cleanly even under tight deadlines and slice aborts', function (done) {
+    var fen = 'r2qkb1r/5pp1/p1n3bp/1pppP3/3P1BP1/P1P2N1P/3Q1P2/RN3RK1 b k - 0 17';
+    var s = Engine.createState(fen);
+    var t0 = Date.now();
+
+    // 1. Force totalDeadline expiry before Depth 1 can finish (previously hung forever)
+    AI.searchAsync(s, { level: 2, maxTimeMs: 1, useBook: false }, function (res1) {
+        var dt1 = Date.now() - t0;
+        assert.ok(res1.move !== 0, 'Expected seeded legal move on 1ms deadline');
+        assert.ok(Engine.uciToMove(s, res1.uci) !== 0, 'Move must be legal');
+        assert.ok(dt1 < 180, 'Took too long on 1ms deadline: ' + dt1 + 'ms');
+
+        // 2. Force repeated single-root-move slice aborts
+        AI.searchAsync(s, { level: 3, maxTimeMs: 300, sliceBudgetMs: 1, useBook: false }, function (res2) {
+            assert.ok(res2.move !== 0);
+            assert.ok(Engine.uciToMove(s, res2.uci) !== 0);
+
+            // 3. Standard levels 1..4 all return legal moves on reported FEN
+            var lvl = 1;
+            function runLvl() {
+                if (lvl > 4) {
+                    done();
+                    return;
+                }
+                AI.searchAsync(s, { level: lvl }, function (resL) {
+                    assert.ok(resL.move !== 0, 'Level ' + lvl + ' returned 0 move');
+                    assert.ok(Engine.uciToMove(s, resL.uci) !== 0, 'Level ' + lvl + ' illegal move');
+                    lvl++;
+                    runLvl();
+                });
+            }
+            runLvl();
+        });
+    });
+});
+
 console.log('Running AI tests...');
 var idx = 0;
 function next() {

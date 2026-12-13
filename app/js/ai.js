@@ -520,6 +520,7 @@
         var bookPly = (typeof opts.bookPly === 'number') ? opts.bookPly : lvl.bookPly;
         var noise = (typeof opts.noise === 'number') ? opts.noise : lvl.noise;
         var topPickProb = (typeof opts.topPickProb === 'number') ? opts.topPickProb : lvl.topPickProb;
+        var sliceBudgetMs = (typeof opts.sliceBudgetMs === 'number' && opts.sliceBudgetMs > 0) ? opts.sliceBudgetMs : SLICE_BUDGET_MS;
 
         var state = Engine.cloneState(srcState);
         var now = Date.now();
@@ -532,11 +533,15 @@
             bookPly: bookPly,
             noise: noise,
             topPickProb: topPickProb,
+            sliceBudgetMs: sliceBudgetMs,
             startTime: now,
             totalDeadline: now + maxTimeMs,
-            sliceDeadline: now + SLICE_BUDGET_MS,
+            sliceDeadline: now + sliceBudgetMs,
             maxSliceMs: 0,
             nodes: 0,
+            rootRetries: 0,
+            sliceCount: 0,
+            maxSlices: Math.ceil(maxTimeMs / 10) + 40,
             aborted: false,
             cancelled: false,
             done: false,
@@ -881,106 +886,165 @@
         }
     }
 
+    function seedBestMove(job) {
+        var state = job.state;
+        var moves = job.rootMoves;
+        var bestM = moves[0];
+        var bestS = -INF;
+        var pairs = [];
+        var i, m, s, st;
+        for (i = 0; i < moves.length; i++) {
+            m = moves[i];
+            Engine.makeMove(state, m);
+            if (!Engine.hasAnyLegalMove(state)) {
+                s = Engine.isInCheck(state, state.turn) ? (MATE_SCORE - 1) : 0;
+            } else if (state.halfmoveClock >= 100 || isRepetitionInSearch(state)) {
+                s = 0;
+            } else {
+                s = -evaluate(state);
+            }
+            Engine.unmakeMove(state);
+            job.rootScores[i] = s;
+            pairs.push({ move: m, score: s });
+            if (s > bestS) {
+                bestS = s;
+                bestM = m;
+            }
+        }
+        job.bestMove = bestM;
+        job.bestScore = bestS;
+        job.lastCompletedPairs = pairs;
+    }
+
     function runSlice(job, onDone) {
         if (job.cancelled || job.done) {
             return;
         }
-        var sliceStart = Date.now();
-        if (sliceStart >= job.totalDeadline && job.completedDepth >= 1) {
-            finishJob(job, onDone, 'search');
-            return;
-        }
-
-        // Depth 1 runs with full initial slice budget so we always have a valid bestMove
-        job.sliceDeadline = Math.min(job.totalDeadline, sliceStart + SLICE_BUDGET_MS);
-        job.aborted = false;
-
-        function recordSlice() {
-            var dur = Date.now() - sliceStart;
-            if (dur > job.maxSliceMs) {
-                job.maxSliceMs = dur;
-            }
-        }
-
-        var state = job.state;
-        while (job.curDepth <= job.maxDepth) {
-            if (job.rootIdx === 0) {
-                sortRootMoves(job);
-                job.depthBestMove = 0;
-                job.depthBestScore = -INF;
-                job.alpha = -INF;
-                job.beta = INF;
-                job.curPairs = [];
+        try {
+            job.sliceCount++;
+            var sliceStart = Date.now();
+            if (sliceStart >= job.totalDeadline || job.sliceCount > job.maxSlices) {
+                finishJob(job, onDone, 'search');
+                return;
             }
 
-            while (job.rootIdx < job.rootMoves.length) {
-                var m = job.rootMoves[job.rootIdx];
-                var score;
-                var fullWindow = (job.rootIdx === 0) || (job.noise > 0) || (job.topPickProb > 0);
-                Engine.makeMove(state, m);
-                if (fullWindow) {
-                    score = -negamax(job, job.curDepth - 1, -INF, INF, 1, true);
-                } else {
-                    score = -negamax(job, job.curDepth - 1, -job.alpha - 1, -job.alpha, 1, true);
-                    if (!job.aborted && score > job.alpha && score < job.beta) {
-                        score = -negamax(job, job.curDepth - 1, -job.beta, -job.alpha, 1, true);
-                    }
+            var budget = (job.rootRetries > 0)
+                ? Math.min(75, Math.round(job.sliceBudgetMs * 1.6))
+                : job.sliceBudgetMs;
+            job.sliceDeadline = Math.min(job.totalDeadline, sliceStart + budget);
+            job.aborted = false;
+
+            function recordSlice() {
+                var dur = Date.now() - sliceStart;
+                if (dur > job.maxSliceMs) {
+                    job.maxSliceMs = dur;
                 }
-                Engine.unmakeMove(state);
+            }
 
-                if (job.aborted) {
-                    recordSlice();
-                    // Time slice or total deadline expired mid-move
-                    if (Date.now() >= job.totalDeadline && job.completedDepth >= 1) {
-                        finishJob(job, onDone, 'search');
+            var state = job.state;
+            while (job.curDepth <= job.maxDepth) {
+                if (job.rootIdx === 0) {
+                    sortRootMoves(job);
+                    job.depthBestMove = 0;
+                    job.depthBestScore = -INF;
+                    job.alpha = -INF;
+                    job.beta = INF;
+                    job.curPairs = [];
+                }
+
+                while (job.rootIdx < job.rootMoves.length) {
+                    var m = job.rootMoves[job.rootIdx];
+                    var score;
+                    var fullWindow = (job.rootIdx === 0) || (job.noise > 0) || (job.topPickProb > 0);
+                    Engine.makeMove(state, m);
+                    if (fullWindow) {
+                        score = -negamax(job, job.curDepth - 1, -INF, INF, 1, true);
+                    } else {
+                        score = -negamax(job, job.curDepth - 1, -job.alpha - 1, -job.alpha, 1, true);
+                        if (!job.aborted && score > job.alpha && score < job.beta) {
+                            score = -negamax(job, job.curDepth - 1, -job.beta, -job.alpha, 1, true);
+                        }
+                    }
+                    Engine.unmakeMove(state);
+
+                    if (job.aborted) {
+                        recordSlice();
+                        if (Date.now() >= job.totalDeadline || job.sliceCount >= job.maxSlices) {
+                            finishJob(job, onDone, 'search');
+                            return;
+                        }
+                        job.rootRetries++;
+                        if (job.completedDepth >= 1 && job.rootRetries >= 6) {
+                            finishJob(job, onDone, 'search');
+                            return;
+                        }
+                        if (job.completedDepth === 0 && job.rootRetries >= 2) {
+                            // Guarantee Depth 1 forward progress on slow CPUs by falling back to static seed score
+                            var fallbackScore = (typeof job.rootScores[job.rootIdx] === 'number') ? job.rootScores[job.rootIdx] : 0;
+                            job.curPairs.push({ move: m, score: fallbackScore });
+                            if (fallbackScore > job.depthBestScore) {
+                                job.depthBestScore = fallbackScore;
+                                job.depthBestMove = m;
+                            }
+                            job.rootIdx++;
+                            job.rootRetries = 0;
+                            continue;
+                        }
+                        // Yield to event loop and resume at this exact rootIdx
+                        job.timerId = setTimeout(function () {
+                            runSlice(job, onDone);
+                        }, SLICE_YIELD_MS);
                         return;
                     }
-                    // Yield to event loop and resume at this exact rootIdx
-                    job.timerId = setTimeout(function () {
-                        runSlice(job, onDone);
-                    }, SLICE_YIELD_MS);
+
+                    job.rootRetries = 0;
+                    job.rootScores[job.rootIdx] = score;
+                    job.curPairs.push({ move: m, score: score });
+                    if (score > job.depthBestScore) {
+                        job.depthBestScore = score;
+                        job.depthBestMove = m;
+                        if (job.completedDepth === 0 && job.curDepth === 1) {
+                            job.bestMove = m;
+                            job.bestScore = score;
+                        }
+                    }
+                    if (score > job.alpha) {
+                        job.alpha = score;
+                    }
+                    job.rootIdx++;
+                }
+
+                // Completed full depth!
+                if (job.depthBestMove) {
+                    job.bestMove = job.depthBestMove;
+                    job.bestScore = job.depthBestScore;
+                    job.completedDepth = job.curDepth;
+                    job.lastCompletedPairs = job.curPairs;
+                }
+
+                // Stop early if forced mate found at shallow depth
+                if (job.bestScore >= MATE_THRESH && job.curDepth >= 2) {
+                    recordSlice();
+                    finishJob(job, onDone, 'search');
                     return;
                 }
 
-                job.rootScores[job.rootIdx] = score;
-                job.curPairs.push({ move: m, score: score });
-                if (score > job.depthBestScore) {
-                    job.depthBestScore = score;
-                    job.depthBestMove = m;
+                job.curDepth++;
+                job.rootIdx = 0;
+                job.rootRetries = 0;
+
+                if (Date.now() >= job.totalDeadline || job.sliceCount >= job.maxSlices) {
+                    recordSlice();
+                    finishJob(job, onDone, 'search');
+                    return;
                 }
-                if (score > job.alpha) {
-                    job.alpha = score;
-                }
-                job.rootIdx++;
             }
 
-            // Completed full depth!
-            if (job.depthBestMove) {
-                job.bestMove = job.depthBestMove;
-                job.bestScore = job.depthBestScore;
-                job.completedDepth = job.curDepth;
-                job.lastCompletedPairs = job.curPairs;
-            }
-
-            // Stop early if forced mate found at shallow depth
-            if (job.bestScore >= MATE_THRESH && job.curDepth >= 2) {
-                recordSlice();
-                finishJob(job, onDone, 'search');
-                return;
-            }
-
-            job.curDepth++;
-            job.rootIdx = 0;
-
-            if (Date.now() >= job.totalDeadline) {
-                recordSlice();
-                finishJob(job, onDone, 'search');
-                return;
-            }
+            recordSlice();
+            finishJob(job, onDone, 'search');
+        } catch (e) {
+            finishJob(job, onDone, 'error');
         }
-
-        recordSlice();
-        finishJob(job, onDone, 'search');
     }
 
     function searchAsync(srcState, options, onDone) {
@@ -1038,6 +1102,7 @@
 
         // Yield ~45ms so the user's move paints cleanly on e-ink before AI work starts
         job.timerId = setTimeout(function () {
+            seedBestMove(job);
             job.startTime = Date.now();
             job.totalDeadline = job.startTime + job.maxTimeMs;
             runSlice(job, onDone);
