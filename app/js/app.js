@@ -43,6 +43,37 @@
     var toastTimer = null;
     var resizeTimer = null;
 
+    var hudCache = {};
+    var lastMatKey = '';
+    var lastMatData = null;
+    var perfLog = [];
+    var perfTimer = null;
+
+    function recordPerf(entry) {
+        perfLog.push(entry);
+        if (perfLog.length > 20) {
+            perfLog.shift();
+        }
+        try {
+            if (root.console && typeof root.console.log === 'function') {
+                root.console.log('[CHESS_PERF] ' + JSON.stringify(entry));
+            }
+        } catch (e) {
+            // Ignore
+        }
+        if (perfTimer) { clearTimeout(perfTimer); }
+        perfTimer = setTimeout(function () {
+            perfTimer = null;
+            try {
+                if (root.localStorage) {
+                    root.localStorage.setItem('kindle_chess_v1_perf', JSON.stringify(perfLog.slice(-10)));
+                }
+            } catch (e2) {
+                // Ignore
+            }
+        }, 120);
+    }
+
     // Modal state
     var newModalDraft = {
         mode: 'ai',
@@ -192,7 +223,34 @@
         return { from: -1, to: -1 };
     }
 
-    function renderCapturedStrip(containerEl, diffEl, piecesArr, diffVal) {
+    function setTextCached(key, el, val) {
+        if (hudCache[key] !== val) {
+            hudCache[key] = val;
+            el.textContent = val;
+        }
+    }
+
+    function setClassCached(key, el, val) {
+        if (hudCache[key] !== val) {
+            hudCache[key] = val;
+            el.className = val;
+        }
+    }
+
+    function setDisabledCached(key, el, val) {
+        var b = !!val;
+        if (hudCache[key] !== b) {
+            hudCache[key] = b;
+            el.disabled = b;
+        }
+    }
+
+    function renderCapturedStripCached(key, containerEl, diffEl, piecesArr, diffVal) {
+        var sig = piecesArr.join(',') + '|' + diffVal;
+        if (hudCache[key] === sig) {
+            return;
+        }
+        hudCache[key] = sig;
         while (containerEl.firstChild) {
             containerEl.removeChild(containerEl.firstChild);
         }
@@ -207,11 +265,19 @@
         diffEl.textContent = (diffVal > 0) ? ('+' + diffVal) : '';
     }
 
-    function renderStripsAndHud(activeState) {
+    function renderStripsAndHud(activeState, precomputedInCheck) {
         var topColor = flipped ? WHITE : BLACK;
         var botColor = flipped ? BLACK : WHITE;
-        var inCheck = Engine.isInCheck(activeState, activeState.turn);
-        var mat = Engine.getCapturedAndMaterial(activeState);
+        var inCheck = (typeof precomputedInCheck === 'boolean')
+            ? precomputedInCheck
+            : Engine.isInCheck(activeState, activeState.turn);
+
+        var matKey = activeState.hashHi + '_' + activeState.hashLo;
+        if (lastMatKey !== matKey || !lastMatData) {
+            lastMatKey = matKey;
+            lastMatData = Engine.getCapturedAndMaterial(activeState);
+        }
+        var mat = lastMatData;
 
         function labelFor(color) {
             var cName = (color === WHITE) ? 'White' : 'Black';
@@ -228,34 +294,36 @@
             return cName;
         }
 
-        dom.topName.textContent = labelFor(topColor);
-        dom.botName.textContent = labelFor(botColor);
+        setTextCached('topName', dom.topName, labelFor(topColor));
+        setTextCached('botName', dom.botName, labelFor(botColor));
 
-        dom.topDot.className = 'turn-dot' + (activeState.turn === topColor ? ' active' : '');
-        dom.botDot.className = 'turn-dot' + (activeState.turn === botColor ? ' active' : '');
+        setClassCached('topDot', dom.topDot, 'turn-dot' + (activeState.turn === topColor ? ' active' : ''));
+        setClassCached('botDot', dom.botDot, 'turn-dot' + (activeState.turn === botColor ? ' active' : ''));
 
-        function setStatusPill(el, color) {
+        function setStatusPill(key, el, color) {
             if (mode === 'ai' && aiThinking && color === aiColor && reviewPly === -1) {
-                el.textContent = 'Thinking...';
-                el.className = 'status-pill';
+                setTextCached(key + '_t', el, 'Thinking...');
+                setClassCached(key + '_c', el, 'status-pill');
             } else if (inCheck && activeState.turn === color) {
-                el.textContent = 'CHECK';
-                el.className = 'status-pill';
+                setTextCached(key + '_t', el, 'CHECK');
+                setClassCached(key + '_c', el, 'status-pill');
             } else {
-                el.textContent = '';
-                el.className = 'status-pill hidden';
+                setTextCached(key + '_t', el, '');
+                setClassCached(key + '_c', el, 'status-pill hidden');
             }
         }
-        setStatusPill(dom.topStatus, topColor);
-        setStatusPill(dom.botStatus, botColor);
+        setStatusPill('topStatus', dom.topStatus, topColor);
+        setStatusPill('botStatus', dom.botStatus, botColor);
 
-        renderCapturedStrip(
+        renderCapturedStripCached(
+            'topCap',
             dom.topCaptured,
             dom.topDiff,
             topColor === WHITE ? mat.capturedByWhite : mat.capturedByBlack,
             topColor === WHITE ? mat.diffWhite : -mat.diffWhite
         );
-        renderCapturedStrip(
+        renderCapturedStripCached(
+            'botCap',
             dom.botCaptured,
             dom.botDiff,
             botColor === WHITE ? mat.capturedByWhite : mat.capturedByBlack,
@@ -264,40 +332,40 @@
 
         // HUD
         if (mode === 'puzzle' && puzzleSession) {
-            dom.hudBadge.textContent = 'PUZZLE · ' + puzzleSession.bookTitle.toUpperCase();
-            dom.hudMetric.textContent = '#' + (puzzleSession.index + 1) + '/' + puzzleSession.total + ' · ★' + puzzleSession.rating;
+            setTextCached('hudBadge', dom.hudBadge, 'PUZZLE · ' + puzzleSession.bookTitle.toUpperCase());
+            setTextCached('hudMetric', dom.hudMetric, '#' + (puzzleSession.index + 1) + '/' + puzzleSession.total + ' · ★' + puzzleSession.rating);
         } else if (mode === 'ai') {
             var lvlInfo = AI.LEVELS[aiLevel] || AI.LEVELS[2];
-            dom.hudBadge.textContent = 'VS AI · ' + lvlInfo.label.toUpperCase();
-            dom.hudMetric.textContent = 'Move ' + activeState.fullmoveNumber;
+            setTextCached('hudBadge', dom.hudBadge, 'VS AI · ' + lvlInfo.label.toUpperCase());
+            setTextCached('hudMetric', dom.hudMetric, 'Move ' + activeState.fullmoveNumber);
         } else {
-            dom.hudBadge.textContent = 'PASS & PLAY';
-            dom.hudMetric.textContent = 'Move ' + activeState.fullmoveNumber;
+            setTextCached('hudBadge', dom.hudBadge, 'PASS & PLAY');
+            setTextCached('hudMetric', dom.hudMetric, 'Move ' + activeState.fullmoveNumber);
         }
 
         // Info strip
         if (reviewPly >= 0) {
-            dom.infoText.textContent = 'Reviewing ply ' + reviewPly + ' / ' + uciMoves.length;
-            dom.btnInfoAction.textContent = 'Live';
-            dom.btnInfoAction.className = 'btn-mini';
+            setTextCached('infoText', dom.infoText, 'Reviewing ply ' + reviewPly + ' / ' + uciMoves.length);
+            setTextCached('infoBtnT', dom.btnInfoAction, 'Live');
+            setClassCached('infoBtnC', dom.btnInfoAction, 'btn-mini');
         } else if (mode === 'puzzle' && puzzleSession) {
             if (puzzleSession.solved) {
-                dom.infoText.textContent = puzzleSession.showingSolution ? 'Solution complete.' : 'Solved! Well played.';
-                dom.btnInfoAction.textContent = 'Next >';
-                dom.btnInfoAction.className = 'btn-mini';
+                setTextCached('infoText', dom.infoText, puzzleSession.showingSolution ? 'Solution complete.' : 'Solved! Well played.');
+                setTextCached('infoBtnT', dom.btnInfoAction, 'Next >');
+                setClassCached('infoBtnC', dom.btnInfoAction, 'btn-mini');
             } else if (puzzleSession.showingSolution) {
-                dom.infoText.textContent = 'Showing solution...';
-                dom.btnInfoAction.className = 'btn-mini hidden';
+                setTextCached('infoText', dom.infoText, 'Showing solution...');
+                setClassCached('infoBtnC', dom.btnInfoAction, 'btn-mini hidden');
             } else {
                 var sideStr = (puzzleSession.solverColor === WHITE) ? 'White' : 'Black';
-                dom.infoText.textContent = sideStr + ' to move · Find the winning tactic';
-                dom.btnInfoAction.className = 'btn-mini hidden';
+                setTextCached('infoText', dom.infoText, sideStr + ' to move · Find the winning tactic');
+                setClassCached('infoBtnC', dom.btnInfoAction, 'btn-mini hidden');
             }
         } else {
             if (gameResult) {
-                dom.infoText.textContent = formatGameOverText(gameResult);
+                setTextCached('infoText', dom.infoText, formatGameOverText(gameResult));
             } else if (sanMoves.length === 0) {
-                dom.infoText.textContent = (activeState.turn === WHITE ? 'White' : 'Black') + ' to move · Tap Moves for PGN';
+                setTextCached('infoText', dom.infoText, (activeState.turn === WHITE ? 'White' : 'Black') + ' to move · Tap Moves for PGN');
             } else {
                 var startIdx = Math.max(0, sanMoves.length - 6);
                 var parts = [];
@@ -313,41 +381,44 @@
                         }
                     }
                 }
-                dom.infoText.textContent = parts.join(' ');
+                setTextCached('infoText', dom.infoText, parts.join(' '));
             }
-            dom.btnInfoAction.className = 'btn-mini hidden';
+            setClassCached('infoBtnC', dom.btnInfoAction, 'btn-mini hidden');
         }
 
         // Bottom Action Bar
         if (mode === 'puzzle') {
-            dom.act1.textContent = 'Books';
-            dom.act1.disabled = false;
-            dom.act2.textContent = 'Hint';
-            dom.act2.disabled = !!(puzzleSession && (puzzleSession.solved || puzzleSession.showingSolution));
-            dom.act3.textContent = 'Retry';
-            dom.act3.disabled = false;
-            dom.act4.textContent = (puzzleSession && puzzleSession.solved) ? 'Next' : 'Solution';
-            dom.act4.disabled = !!(puzzleSession && puzzleSession.showingSolution);
-            dom.act5.textContent = 'Refresh';
+            setTextCached('act1T', dom.act1, 'Books');
+            setDisabledCached('act1D', dom.act1, false);
+            setTextCached('act2T', dom.act2, 'Hint');
+            setDisabledCached('act2D', dom.act2, !!(puzzleSession && (puzzleSession.solved || puzzleSession.showingSolution)));
+            setTextCached('act3T', dom.act3, 'Retry');
+            setDisabledCached('act3D', dom.act3, false);
+            setTextCached('act4T', dom.act4, (puzzleSession && puzzleSession.solved) ? 'Next' : 'Solution');
+            setDisabledCached('act4D', dom.act4, !!(puzzleSession && puzzleSession.showingSolution));
+            setTextCached('act5T', dom.act5, 'Refresh');
         } else {
-            dom.act1.textContent = 'Undo';
-            dom.act1.disabled = (uciMoves.length === 0 && !aiThinking) || reviewPly !== -1;
-            dom.act2.textContent = 'Hint';
-            dom.act2.disabled = !!gameResult || aiThinking || reviewPly !== -1;
-            dom.act3.textContent = 'Flip';
-            dom.act3.disabled = false;
-            dom.act4.textContent = 'Moves';
-            dom.act4.disabled = false;
-            dom.act5.textContent = 'Refresh';
+            setTextCached('act1T', dom.act1, 'Undo');
+            setDisabledCached('act1D', dom.act1, (uciMoves.length === 0 && !aiThinking) || reviewPly !== -1);
+            setTextCached('act2T', dom.act2, 'Hint');
+            setDisabledCached('act2D', dom.act2, !!gameResult || aiThinking || reviewPly !== -1);
+            setTextCached('act3T', dom.act3, 'Flip');
+            setDisabledCached('act3D', dom.act3, false);
+            setTextCached('act4T', dom.act4, 'Moves');
+            setDisabledCached('act4D', dom.act4, false);
+            setTextCached('act5T', dom.act5, 'Refresh');
         }
     }
 
     function renderAll() {
+        var t0 = Date.now();
         var activeState = getActiveState();
         var last = getLastMoveSquares(activeState);
-        var checkSq = Engine.isInCheck(activeState, activeState.turn) ? activeState.kings[activeState.turn] : -1;
+        var inCheck = Engine.isInCheck(activeState, activeState.turn);
+        var checkSq = inCheck ? activeState.kings[activeState.turn] : -1;
 
-        renderer.render({
+        var tBoard0 = Date.now();
+        var rStats = renderer.render({
             state: activeState,
             flipped: flipped,
             useHatch: shouldUseHatch(),
@@ -360,8 +431,16 @@
             checkSq: checkSq,
             legalTargets: settings.showDots ? legalTargets : {}
         });
+        var tHud0 = Date.now();
+        renderStripsAndHud(activeState, inCheck);
+        var tEnd = Date.now();
 
-        renderStripsAndHud(activeState);
+        return {
+            boardMs: tHud0 - tBoard0,
+            hudMs: tEnd - tHud0,
+            totalRenderMs: tEnd - t0,
+            sqChanged: rStats ? rStats.changedSquares : 0
+        };
     }
 
     function scheduleGameSave() {
@@ -429,6 +508,7 @@
     }
 
     function commitGameMove(move) {
+        var t0 = Date.now();
         var san = Engine.moveToSAN(state, move);
         Engine.makeMove(state, move);
         uciMoves.push(Engine.moveToUCI(move));
@@ -437,34 +517,53 @@
         clearHints();
 
         var st = Engine.getGameStatus(state);
+        var tLogic = Date.now() - t0;
         if (st.over) {
             gameResult = { result: st.result, reason: st.reason, winner: st.winner };
             recordAIStatsIfNeeded(gameResult);
-            renderAll();
+            var rEnd = renderAll();
+            recordPerf({ type: 'move', logicMs: tLogic, boardMs: rEnd.boardMs, hudMs: rEnd.hudMs, totalMs: Date.now() - t0, sqChanged: rEnd.sqChanged });
             scheduleGameSave();
             openGameOverModal(gameResult);
             return;
         }
 
-        renderAll();
+        var willThink = (mode === 'ai' && state.turn === aiColor);
+        if (willThink) {
+            aiThinking = true;
+        }
+        var rStats = renderAll();
+        recordPerf({ type: 'move', logicMs: tLogic, boardMs: rStats.boardMs, hudMs: rStats.hudMs, totalMs: Date.now() - t0, sqChanged: rStats.sqChanged });
         scheduleGameSave();
 
-        if (mode === 'ai' && state.turn === aiColor) {
-            triggerAIMove();
+        if (willThink) {
+            triggerAIMove(true);
         }
     }
 
-    function triggerAIMove() {
+    function triggerAIMove(skipRender) {
         if (mode !== 'ai' || gameResult || state.turn !== aiColor) {
             return;
         }
         if (aiJob) { aiJob.cancel(); }
         aiThinking = true;
-        renderStripsAndHud(state);
+        if (!skipRender) {
+            renderStripsAndHud(state);
+        }
 
         aiJob = AI.searchAsync(state, { level: aiLevel }, function (res) {
             aiJob = null;
             aiThinking = false;
+            if (res) {
+                recordPerf({
+                    type: 'ai',
+                    source: res.source,
+                    elapsedMs: res.elapsedMs,
+                    depth: res.depth,
+                    nodes: res.nodes,
+                    maxSliceMs: res.maxSliceMs || 0
+                });
+            }
             if (res && res.move && !gameResult && mode === 'ai' && state.turn === aiColor) {
                 commitGameMove(res.move);
             } else {
@@ -528,12 +627,12 @@
 
     function findMatchingLegalMoves(fromSq, toSq) {
         var active = getActiveState();
-        var legal = Engine.generateLegalMoves(active, false);
+        var legal = Engine.generateLegalMovesFrom(active, fromSq);
         var matches = [];
         var i, m;
         for (i = 0; i < legal.length; i++) {
             m = legal[i];
-            if ((m & 127) === fromSq && ((m >>> 7) & 127) === toSq) {
+            if (((m >>> 7) & 127) === toSq) {
                 matches.push(m);
             }
         }
@@ -578,23 +677,22 @@
         }
         selectedSq = sq;
         legalTargets = {};
-        var legal = Engine.generateLegalMoves(active, false);
+        var legal = Engine.generateLegalMovesFrom(active, sq);
         var i, m, toSq;
         for (i = 0; i < legal.length; i++) {
             m = legal[i];
-            if ((m & 127) === sq) {
-                toSq = (m >>> 7) & 127;
-                if (((m >>> 17) & 31) !== 0) {
-                    legalTargets[toSq] = 'capture';
-                } else if (!legalTargets[toSq]) {
-                    legalTargets[toSq] = 'quiet';
-                }
+            toSq = (m >>> 7) & 127;
+            if (((m >>> 17) & 31) !== 0) {
+                legalTargets[toSq] = 'capture';
+            } else if (!legalTargets[toSq]) {
+                legalTargets[toSq] = 'quiet';
             }
         }
         return true;
     }
 
     function handleTapSquare(sq) {
+        var t0 = Date.now();
         if (!isHumanTurn()) {
             if (reviewPly >= 0) {
                 showToast('Tap Live to exit board review', 1400);
@@ -604,7 +702,8 @@
 
         if (selectedSq === sq) {
             clearSelection();
-            renderAll();
+            var rDes = renderAll();
+            recordPerf({ type: 'tap_clear', logicMs: 0, boardMs: rDes.boardMs, hudMs: rDes.hudMs, totalMs: Date.now() - t0, sqChanged: rDes.sqChanged });
             return;
         }
 
@@ -615,11 +714,15 @@
         var active = getActiveState();
         var p = active.board[sq];
         if (p && (p & Engine.COLOR_MASK) === active.turn) {
+            var tSel0 = Date.now();
             selectSquare(sq);
-            renderAll();
+            var tLogic = Date.now() - tSel0;
+            var rSel = renderAll();
+            recordPerf({ type: 'tap_select', logicMs: tLogic, boardMs: rSel.boardMs, hudMs: rSel.hudMs, totalMs: Date.now() - t0, sqChanged: rSel.sqChanged });
         } else if (selectedSq >= 0) {
             clearSelection();
-            renderAll();
+            var rClr = renderAll();
+            recordPerf({ type: 'tap_clear', logicMs: 0, boardMs: rClr.boardMs, hudMs: rClr.hudMs, totalMs: Date.now() - t0, sqChanged: rClr.sqChanged });
         }
     }
 
@@ -990,6 +1093,26 @@
             lines.push(lvl.label + ': ' + b.wins + 'W / ' + b.draws + 'D / ' + b.losses + 'L');
         }
         $('stats-summary').textContent = lines.join('   |   ');
+
+        var perfEl = $('perf-summary');
+        if (perfEl) {
+            if (perfLog.length === 0) {
+                perfEl.textContent = 'No events yet.';
+            } else {
+                var pLines = [];
+                var startP = Math.max(0, perfLog.length - 4);
+                var pIdx, pe;
+                for (pIdx = perfLog.length - 1; pIdx >= startP; pIdx--) {
+                    pe = perfLog[pIdx];
+                    if (pe.type === 'ai') {
+                        pLines.push('AI(' + pe.source + '): ' + pe.elapsedMs + 'ms d' + pe.depth + ' slice=' + pe.maxSliceMs + 'ms');
+                    } else {
+                        pLines.push(pe.type + ': ' + pe.totalMs + 'ms (js=' + pe.logicMs + ' dom=' + pe.boardMs + ' hud=' + pe.hudMs + ' sq=' + pe.sqChanged + ')');
+                    }
+                }
+                perfEl.textContent = pLines.join('  |  ');
+            }
+        }
     }
 
     function bindEvents() {
@@ -1363,6 +1486,11 @@
 
         bindEvents();
         restoreSavedSession();
+        setTimeout(function () {
+            if (root.ChessOpenings && typeof root.ChessOpenings.warmup === 'function') {
+                root.ChessOpenings.warmup();
+            }
+        }, 250);
     }
 
     // Dev / preview hook
@@ -1380,7 +1508,10 @@
         openAI: function () {
             startNewGame('ai', 'white', settings.aiLevel || 2);
         },
-        doRefresh: doRefreshFlash
+        doRefresh: doRefreshFlash,
+        getPerf: function () {
+            return perfLog.slice(0);
+        }
     };
 
     init();

@@ -21,6 +21,7 @@
             boardSize: 320,
             sqSize: 40
         };
+        var cachedRect = { left: 0, top: 0, width: 320, height: 320 };
         var dragHiddenSq = -1;
 
         function buildBoardDom() {
@@ -34,7 +35,6 @@
 
                     hatchEl = document.createElement('div');
                     hatchEl.className = 'sq-hatch hidden';
-                    hatchEl.appendChild(Pieces.createHatchSvg());
                     sqEl.appendChild(hatchEl);
 
                     cueEl = document.createElement('div');
@@ -46,7 +46,7 @@
                     sqEl.appendChild(pieceEl);
 
                     dotEl = document.createElement('div');
-                    dotEl.className = 'sq-dot hidden';
+                    dotEl.className = 'sq-dot';
                     sqEl.appendChild(dotEl);
 
                     coordRank = document.createElement('span');
@@ -61,13 +61,13 @@
                     squares.push({
                         el: sqEl,
                         hatchEl: hatchEl,
+                        hatchBuilt: false,
                         cueEl: cueEl,
                         pieceEl: pieceEl,
                         dotEl: dotEl,
                         coordRank: coordRank,
                         coordFile: coordFile,
                         lastPieceSig: '',
-                        lastDotSig: '',
                         lastClassSig: '',
                         lastCoordSig: '',
                         lastHatch: false
@@ -129,6 +129,12 @@
             }
 
             var rect = boardEl.getBoundingClientRect();
+            cachedRect = {
+                left: rect.left,
+                top: rect.top,
+                width: rect.width || boardSize,
+                height: rect.height || boardSize
+            };
             layout = {
                 boardX: rect.left,
                 boardY: rect.top,
@@ -149,14 +155,13 @@
         }
 
         function hitTest(clientX, clientY, flipped) {
-            var rect = boardEl.getBoundingClientRect();
-            var x = clientX - rect.left;
-            var y = clientY - rect.top;
-            if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) {
+            var x = clientX - cachedRect.left;
+            var y = clientY - cachedRect.top;
+            if (x < 0 || y < 0 || x >= cachedRect.width || y >= cachedRect.height) {
                 return -1;
             }
-            var sqW = rect.width / 8;
-            var sqH = rect.height / 8;
+            var sqW = cachedRect.width / 8;
+            var sqH = cachedRect.height / 8;
             var col = Math.floor(x / sqW);
             var row = Math.floor(y / sqH);
             if (col < 0 || col > 7 || row < 0 || row > 7) {
@@ -180,6 +185,7 @@
 
             var r, c, idx, sq, rank, file, isDark, piece, displayPiece;
             var cell, cls, dotType, rankLabel, fileLabel, coordSig, classSig, pieceSig;
+            var changedSquares = 0;
 
             for (r = 0; r < 8; r++) {
                 for (c = 0; c < 8; c++) {
@@ -192,28 +198,38 @@
 
                     piece = board[sq];
                     displayPiece = (sq === dragHiddenSq) ? 0 : piece;
+                    var sqDirty = false;
 
-                    // 1. Hatch visibility (only toggled when changed)
+                    // 1. Lazy hatch SVG & visibility (only created when Hatch mode is enabled)
                     var wantHatch = isDark && useHatch;
                     if (cell.lastHatch !== wantHatch) {
                         cell.lastHatch = wantHatch;
+                        if (wantHatch && !cell.hatchBuilt) {
+                            cell.hatchBuilt = true;
+                            cell.hatchEl.appendChild(Pieces.createHatchSvg());
+                        }
                         cell.hatchEl.className = wantHatch ? 'sq-hatch' : 'sq-hatch hidden';
+                        sqDirty = true;
                     }
 
-                    // 2. Square CSS classes (color + state cues)
+                    // 2. Square CSS classes (color + state cues + zero-SVG legal move dot/ring)
+                    dotType = legalTargets[sq] || '';
                     cls = 'sq ' + (isDark ? 'sq-dark' : 'sq-light');
                     if (sq === lastFrom || sq === lastTo) { cls += ' sq-last'; }
                     if (sq === hintFrom || sq === hintTo) { cls += ' sq-hint'; }
                     if (sq === selectedSq) { cls += ' sq-selected'; }
                     if (sq === checkSq) { cls += ' sq-check'; }
+                    if (dotType === 'quiet') { cls += ' sq-quiet'; }
+                    else if (dotType === 'capture') { cls += ' sq-cap'; }
 
                     classSig = cls;
                     if (cell.lastClassSig !== classSig) {
                         cell.lastClassSig = classSig;
                         cell.el.className = cls;
+                        sqDirty = true;
                     }
 
-                    // 3. Piece SVG (only rebuilt when piece code changes)
+                    // 3. Piece SVG (only rebuilt when piece code changes; cloned from cache)
                     pieceSig = String(displayPiece);
                     if (cell.lastPieceSig !== pieceSig) {
                         cell.lastPieceSig = pieceSig;
@@ -223,28 +239,10 @@
                         if (displayPiece) {
                             cell.pieceEl.appendChild(Pieces.buildPieceSvg(displayPiece, 'piece-svg'));
                         }
+                        sqDirty = true;
                     }
 
-                    // 4. Legal destination marker
-                    dotType = legalTargets[sq] || '';
-                    var dotSig = dotType ? (dotType + '_' + (isDark ? 'd' : 'l')) : '';
-                    if (cell.lastDotSig !== dotSig) {
-                        cell.lastDotSig = dotSig;
-                        while (cell.dotEl.firstChild) {
-                            cell.dotEl.removeChild(cell.dotEl.firstChild);
-                        }
-                        if (dotType === 'quiet') {
-                            cell.dotEl.className = 'sq-dot';
-                            cell.dotEl.appendChild(Pieces.createQuietDotSvg(isDark));
-                        } else if (dotType === 'capture') {
-                            cell.dotEl.className = 'sq-dot sq-dot-cap';
-                            cell.dotEl.appendChild(Pieces.createCaptureCueSvg());
-                        } else {
-                            cell.dotEl.className = 'sq-dot hidden';
-                        }
-                    }
-
-                    // 5. Coordinate labels on left column & bottom row
+                    // 4. Coordinate labels on left column & bottom row
                     rankLabel = (showCoords && c === 0) ? RANKS.charAt(rank) : '';
                     fileLabel = (showCoords && r === 7) ? FILES.charAt(file) : '';
                     coordSig = rankLabel + '|' + fileLabel;
@@ -264,9 +262,16 @@
                             cell.coordFile.textContent = '';
                             cell.coordFile.className = 'sq-coord sq-coord-file hidden';
                         }
+                        sqDirty = true;
+                    }
+
+                    if (sqDirty) {
+                        changedSquares++;
                     }
                 }
             }
+
+            return { changedSquares: changedSquares };
         }
 
         function showDragGhost(pieceCode, sq, clientX, clientY) {

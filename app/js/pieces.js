@@ -43,7 +43,20 @@
         }
     }
 
+    var pieceCache = {};
+
     function buildPieceSvg(pieceCode, className) {
+        if (!pieceCache[pieceCode]) {
+            pieceCache[pieceCode] = buildPieceSvgUncached(pieceCode);
+        }
+        var clone = pieceCache[pieceCode].cloneNode(true);
+        if (className) {
+            clone.setAttribute('class', className);
+        }
+        return clone;
+    }
+
+    function buildPieceSvgUncached(pieceCode) {
         var isWhite = (pieceCode & COLOR_MASK) === WHITE;
         var pType = pieceCode & TYPE_MASK;
         var svg = el('svg', {
@@ -52,9 +65,6 @@
             height: '100%',
             focusable: 'false'
         });
-        if (className) {
-            svg.setAttribute('class', className);
-        }
 
         var fill = isWhite ? '#FFFFFF' : '#000000';
         var stroke = '#000000';

@@ -431,16 +431,184 @@
         }
     }
 
+    function pushPiecePseudoMoves(state, sq, moves, capturesOnly) {
+        var board = state.board;
+        var p = board[sq];
+        var us = state.turn;
+        if (!p || (p & COLOR_MASK) !== us) {
+            return;
+        }
+        var them = (us === WHITE) ? BLACK : WHITE;
+        var pType = p & TYPE_MASK;
+        var rank = sq >>> 4;
+        var i, off, target, cap, toRank;
+
+        if (pType === PAWN) {
+            var pawnDir = (us === WHITE) ? -16 : 16;
+            var startRank = (us === WHITE) ? 6 : 1;
+            var promoRank = (us === WHITE) ? 0 : 7;
+
+            target = sq + pawnDir;
+            if (!(target & 0x88) && board[target] === EMPTY) {
+                toRank = target >>> 4;
+                if (toRank === promoRank) {
+                    pushPawnMoves(moves, sq, target, 0, FLAG_NORMAL, true);
+                } else if (!capturesOnly) {
+                    moves.push(packMove(sq, target, 0, 0, FLAG_NORMAL));
+                    if (rank === startRank) {
+                        var two = target + pawnDir;
+                        if (board[two] === EMPTY) {
+                            moves.push(packMove(sq, two, 0, 0, FLAG_PAWN_TWO));
+                        }
+                    }
+                }
+            }
+
+            var capOffsets = (us === WHITE) ? [-17, -15] : [15, 17];
+            for (i = 0; i < 2; i++) {
+                target = sq + capOffsets[i];
+                if (target & 0x88) {
+                    continue;
+                }
+                cap = board[target];
+                if (cap && (cap & COLOR_MASK) === them) {
+                    toRank = target >>> 4;
+                    pushPawnMoves(moves, sq, target, cap, FLAG_NORMAL, toRank === promoRank);
+                } else if (target === state.epSquare) {
+                    moves.push(packMove(sq, target, 0, them | PAWN, FLAG_EP));
+                }
+            }
+        } else if (pType === KNIGHT) {
+            for (i = 0; i < 8; i++) {
+                target = sq + KNIGHT_OFFSETS[i];
+                if (target & 0x88) { continue; }
+                cap = board[target];
+                if (cap === EMPTY) {
+                    if (!capturesOnly) {
+                        moves.push(packMove(sq, target, 0, 0, FLAG_NORMAL));
+                    }
+                } else if ((cap & COLOR_MASK) === them) {
+                    moves.push(packMove(sq, target, 0, cap, FLAG_NORMAL));
+                }
+            }
+        } else if (pType === KING) {
+            for (i = 0; i < 8; i++) {
+                target = sq + KING_OFFSETS[i];
+                if (target & 0x88) { continue; }
+                cap = board[target];
+                if (cap === EMPTY) {
+                    if (!capturesOnly) {
+                        moves.push(packMove(sq, target, 0, 0, FLAG_NORMAL));
+                    }
+                } else if ((cap & COLOR_MASK) === them) {
+                    moves.push(packMove(sq, target, 0, cap, FLAG_NORMAL));
+                }
+            }
+
+            if (!capturesOnly) {
+                if (us === WHITE && sq === 0x74) {
+                    if ((state.castling & CASTLE_WK) &&
+                        board[0x75] === EMPTY && board[0x76] === EMPTY &&
+                        board[0x77] === (WHITE | ROOK) &&
+                        !isSquareAttacked(state, 0x74, BLACK) &&
+                        !isSquareAttacked(state, 0x75, BLACK) &&
+                        !isSquareAttacked(state, 0x76, BLACK)) {
+                        moves.push(packMove(0x74, 0x76, 0, 0, FLAG_CASTLE_K));
+                    }
+                    if ((state.castling & CASTLE_WQ) &&
+                        board[0x73] === EMPTY && board[0x72] === EMPTY && board[0x71] === EMPTY &&
+                        board[0x70] === (WHITE | ROOK) &&
+                        !isSquareAttacked(state, 0x74, BLACK) &&
+                        !isSquareAttacked(state, 0x73, BLACK) &&
+                        !isSquareAttacked(state, 0x72, BLACK)) {
+                        moves.push(packMove(0x74, 0x72, 0, 0, FLAG_CASTLE_Q));
+                    }
+                } else if (us === BLACK && sq === 0x04) {
+                    if ((state.castling & CASTLE_BK) &&
+                        board[0x05] === EMPTY && board[0x06] === EMPTY &&
+                        board[0x07] === (BLACK | ROOK) &&
+                        !isSquareAttacked(state, 0x04, WHITE) &&
+                        !isSquareAttacked(state, 0x05, WHITE) &&
+                        !isSquareAttacked(state, 0x06, WHITE)) {
+                        moves.push(packMove(0x04, 0x06, 0, 0, FLAG_CASTLE_K));
+                    }
+                    if ((state.castling & CASTLE_BQ) &&
+                        board[0x03] === EMPTY && board[0x02] === EMPTY && board[0x01] === EMPTY &&
+                        board[0x00] === (BLACK | ROOK) &&
+                        !isSquareAttacked(state, 0x04, WHITE) &&
+                        !isSquareAttacked(state, 0x03, WHITE) &&
+                        !isSquareAttacked(state, 0x02, WHITE)) {
+                        moves.push(packMove(0x04, 0x02, 0, 0, FLAG_CASTLE_Q));
+                    }
+                }
+            }
+        } else {
+            var offsets = (pType === BISHOP)
+                ? BISHOP_OFFSETS
+                : (pType === ROOK ? ROOK_OFFSETS : KING_OFFSETS);
+            var numDirs = offsets.length;
+            for (i = 0; i < numDirs; i++) {
+                off = offsets[i];
+                target = sq + off;
+                while (!(target & 0x88)) {
+                    cap = board[target];
+                    if (cap === EMPTY) {
+                        if (!capturesOnly) {
+                            moves.push(packMove(sq, target, 0, 0, FLAG_NORMAL));
+                        }
+                    } else {
+                        if ((cap & COLOR_MASK) === them) {
+                            moves.push(packMove(sq, target, 0, cap, FLAG_NORMAL));
+                        }
+                        break;
+                    }
+                    target += off;
+                }
+            }
+        }
+    }
+
     function generatePseudoLegalMoves(state, capturesOnly) {
         var moves = [];
         var board = state.board;
         var us = state.turn;
-        var them = (us === WHITE) ? BLACK : WHITE;
-        var pawnDir = (us === WHITE) ? -16 : 16;
-        var startRank = (us === WHITE) ? 6 : 1;
-        var promoRank = (us === WHITE) ? 0 : 7;
-        var rank, file, sq, p, pType, i, off, target, cap, toRank;
+        var rank, file, sq, p;
 
+        for (rank = 0; rank < 8; rank++) {
+            for (file = 0; file < 8; file++) {
+                sq = (rank << 4) | file;
+                p = board[sq];
+                if (p && (p & COLOR_MASK) === us) {
+                    pushPiecePseudoMoves(state, sq, moves, capturesOnly);
+                }
+            }
+        }
+
+        return moves;
+    }
+
+    function generateLegalMovesFrom(state, sq) {
+        if (sq < 0 || (sq & 0x88)) {
+            return [];
+        }
+        var pseudo = [];
+        pushPiecePseudoMoves(state, sq, pseudo, false);
+        var legal = [];
+        var i, m;
+        for (i = 0; i < pseudo.length; i++) {
+            m = pseudo[i];
+            if (makeMove(state, m)) {
+                legal.push(m);
+            }
+            unmakeMove(state);
+        }
+        return legal;
+    }
+
+    function hasAnyLegalMove(state) {
+        var board = state.board;
+        var us = state.turn;
+        var rank, file, sq, p, pseudo, i, ok;
         for (rank = 0; rank < 8; rank++) {
             for (file = 0; file < 8; file++) {
                 sq = (rank << 4) | file;
@@ -448,134 +616,18 @@
                 if (!p || (p & COLOR_MASK) !== us) {
                     continue;
                 }
-                pType = p & TYPE_MASK;
-
-                if (pType === PAWN) {
-                    // Forward 1
-                    target = sq + pawnDir;
-                    if (!(target & 0x88) && board[target] === EMPTY) {
-                        toRank = target >>> 4;
-                        if (toRank === promoRank) {
-                            pushPawnMoves(moves, sq, target, 0, FLAG_NORMAL, true);
-                        } else if (!capturesOnly) {
-                            moves.push(packMove(sq, target, 0, 0, FLAG_NORMAL));
-                            if (rank === startRank) {
-                                var two = target + pawnDir;
-                                if (board[two] === EMPTY) {
-                                    moves.push(packMove(sq, two, 0, 0, FLAG_PAWN_TWO));
-                                }
-                            }
-                        }
-                    }
-
-                    // Captures left/right + En Passant
-                    var capOffsets = (us === WHITE) ? [-17, -15] : [15, 17];
-                    for (i = 0; i < 2; i++) {
-                        target = sq + capOffsets[i];
-                        if (target & 0x88) {
-                            continue;
-                        }
-                        cap = board[target];
-                        if (cap && (cap & COLOR_MASK) === them) {
-                            toRank = target >>> 4;
-                            pushPawnMoves(moves, sq, target, cap, FLAG_NORMAL, toRank === promoRank);
-                        } else if (target === state.epSquare) {
-                            moves.push(packMove(sq, target, 0, them | PAWN, FLAG_EP));
-                        }
-                    }
-                } else if (pType === KNIGHT) {
-                    for (i = 0; i < 8; i++) {
-                        target = sq + KNIGHT_OFFSETS[i];
-                        if (target & 0x88) { continue; }
-                        cap = board[target];
-                        if (cap === EMPTY) {
-                            if (!capturesOnly) {
-                                moves.push(packMove(sq, target, 0, 0, FLAG_NORMAL));
-                            }
-                        } else if ((cap & COLOR_MASK) === them) {
-                            moves.push(packMove(sq, target, 0, cap, FLAG_NORMAL));
-                        }
-                    }
-                } else if (pType === KING) {
-                    for (i = 0; i < 8; i++) {
-                        target = sq + KING_OFFSETS[i];
-                        if (target & 0x88) { continue; }
-                        cap = board[target];
-                        if (cap === EMPTY) {
-                            if (!capturesOnly) {
-                                moves.push(packMove(sq, target, 0, 0, FLAG_NORMAL));
-                            }
-                        } else if ((cap & COLOR_MASK) === them) {
-                            moves.push(packMove(sq, target, 0, cap, FLAG_NORMAL));
-                        }
-                    }
-
-                    // Castling (only when not capturesOnly)
-                    if (!capturesOnly) {
-                        if (us === WHITE && sq === 0x74) {
-                            if ((state.castling & CASTLE_WK) &&
-                                board[0x75] === EMPTY && board[0x76] === EMPTY &&
-                                board[0x77] === (WHITE | ROOK) &&
-                                !isSquareAttacked(state, 0x74, BLACK) &&
-                                !isSquareAttacked(state, 0x75, BLACK) &&
-                                !isSquareAttacked(state, 0x76, BLACK)) {
-                                moves.push(packMove(0x74, 0x76, 0, 0, FLAG_CASTLE_K));
-                            }
-                            if ((state.castling & CASTLE_WQ) &&
-                                board[0x73] === EMPTY && board[0x72] === EMPTY && board[0x71] === EMPTY &&
-                                board[0x70] === (WHITE | ROOK) &&
-                                !isSquareAttacked(state, 0x74, BLACK) &&
-                                !isSquareAttacked(state, 0x73, BLACK) &&
-                                !isSquareAttacked(state, 0x72, BLACK)) {
-                                moves.push(packMove(0x74, 0x72, 0, 0, FLAG_CASTLE_Q));
-                            }
-                        } else if (us === BLACK && sq === 0x04) {
-                            if ((state.castling & CASTLE_BK) &&
-                                board[0x05] === EMPTY && board[0x06] === EMPTY &&
-                                board[0x07] === (BLACK | ROOK) &&
-                                !isSquareAttacked(state, 0x04, WHITE) &&
-                                !isSquareAttacked(state, 0x05, WHITE) &&
-                                !isSquareAttacked(state, 0x06, WHITE)) {
-                                moves.push(packMove(0x04, 0x06, 0, 0, FLAG_CASTLE_K));
-                            }
-                            if ((state.castling & CASTLE_BQ) &&
-                                board[0x03] === EMPTY && board[0x02] === EMPTY && board[0x01] === EMPTY &&
-                                board[0x00] === (BLACK | ROOK) &&
-                                !isSquareAttacked(state, 0x04, WHITE) &&
-                                !isSquareAttacked(state, 0x03, WHITE) &&
-                                !isSquareAttacked(state, 0x02, WHITE)) {
-                                moves.push(packMove(0x04, 0x02, 0, 0, FLAG_CASTLE_Q));
-                            }
-                        }
-                    }
-                } else {
-                    var offsets = (pType === BISHOP)
-                        ? BISHOP_OFFSETS
-                        : (pType === ROOK ? ROOK_OFFSETS : KING_OFFSETS);
-                    var numDirs = offsets.length;
-                    for (i = 0; i < numDirs; i++) {
-                        off = offsets[i];
-                        target = sq + off;
-                        while (!(target & 0x88)) {
-                            cap = board[target];
-                            if (cap === EMPTY) {
-                                if (!capturesOnly) {
-                                    moves.push(packMove(sq, target, 0, 0, FLAG_NORMAL));
-                                }
-                            } else {
-                                if ((cap & COLOR_MASK) === them) {
-                                    moves.push(packMove(sq, target, 0, cap, FLAG_NORMAL));
-                                }
-                                break;
-                            }
-                            target += off;
-                        }
+                pseudo = [];
+                pushPiecePseudoMoves(state, sq, pseudo, false);
+                for (i = 0; i < pseudo.length; i++) {
+                    ok = makeMove(state, pseudo[i]);
+                    unmakeMove(state);
+                    if (ok) {
+                        return true;
                     }
                 }
             }
         }
-
-        return moves;
+        return false;
     }
 
     function makeMove(state, move) {
@@ -808,7 +860,6 @@
             }
         } else {
             san = SAN_LETTERS[pType];
-            var legal = precomputedLegal || generateLegalMoves(state, false);
             var sameDest = false;
             var sameFile = false;
             var sameRank = false;
@@ -816,14 +867,34 @@
             var fromFile = from & 7;
             var fromRank = from >>> 4;
 
-            for (i = 0; i < legal.length; i++) {
-                other = legal[i];
-                if (other === move) { continue; }
-                oFrom = other & 127;
-                if (((other >>> 7) & 127) === to && state.board[oFrom] === piece) {
-                    sameDest = true;
-                    if ((oFrom & 7) === fromFile) { sameFile = true; }
-                    if ((oFrom >>> 4) === fromRank) { sameRank = true; }
+            if (precomputedLegal) {
+                for (i = 0; i < precomputedLegal.length; i++) {
+                    other = precomputedLegal[i];
+                    if (other === move) { continue; }
+                    oFrom = other & 127;
+                    if (((other >>> 7) & 127) === to && state.board[oFrom] === piece) {
+                        sameDest = true;
+                        if ((oFrom & 7) === fromFile) { sameFile = true; }
+                        if ((oFrom >>> 4) === fromRank) { sameRank = true; }
+                    }
+                }
+            } else if (pType !== KING) {
+                var r, f, cSq, candMoves;
+                for (r = 0; r < 8; r++) {
+                    for (f = 0; f < 8; f++) {
+                        cSq = (r << 4) | f;
+                        if (cSq !== from && state.board[cSq] === piece) {
+                            candMoves = generateLegalMovesFrom(state, cSq);
+                            for (i = 0; i < candMoves.length; i++) {
+                                if (((candMoves[i] >>> 7) & 127) === to) {
+                                    sameDest = true;
+                                    if (f === fromFile) { sameFile = true; }
+                                    if (r === fromRank) { sameRank = true; }
+                                    break;
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if (sameDest) {
@@ -844,8 +915,7 @@
         // Apply move temporarily to check check / checkmate suffix
         makeMove(state, move);
         if (isInCheck(state, state.turn)) {
-            var replies = generateLegalMoves(state, false);
-            san += (replies.length === 0) ? '#' : '+';
+            san += hasAnyLegalMove(state) ? '+' : '#';
         }
         unmakeMove(state);
 
@@ -915,9 +985,8 @@
     }
 
     function getGameStatus(state) {
-        var legal = generateLegalMoves(state, false);
         var inCheck = isInCheck(state, state.turn);
-        if (legal.length === 0) {
+        if (!hasAnyLegalMove(state)) {
             if (inCheck) {
                 return {
                     over: true,
@@ -1131,6 +1200,8 @@
         isInCheck: isInCheck,
         generatePseudoLegalMoves: generatePseudoLegalMoves,
         generateLegalMoves: generateLegalMoves,
+        generateLegalMovesFrom: generateLegalMovesFrom,
+        hasAnyLegalMove: hasAnyLegalMove,
         makeMove: makeMove,
         unmakeMove: unmakeMove,
         moveToUCI: moveToUCI,

@@ -174,4 +174,34 @@ test('Opening book lines are 100% legal and probe returns valid moves', function
     assert.strictEqual(Openings.probe(start, 0, true), null);
 });
 
+test('generateLegalMovesFrom and hasAnyLegalMove match full move gen', function () {
+    var fens = [
+        Engine.START_FEN,
+        'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1'
+    ];
+    var f, s, allLegal, r, c, sq, fromMoves, totalFrom;
+    for (f = 0; f < fens.length; f++) {
+        s = Engine.createState(fens[f]);
+        allLegal = Engine.generateLegalMoves(s, false);
+        assert.strictEqual(Engine.hasAnyLegalMove(s), true);
+        totalFrom = 0;
+        for (r = 0; r < 8; r++) {
+            for (c = 0; c < 8; c++) {
+                sq = (r << 4) | c;
+                fromMoves = Engine.generateLegalMovesFrom(s, sq);
+                totalFrom += fromMoves.length;
+            }
+        }
+        assert.strictEqual(totalFrom, allLegal.length);
+    }
+
+    var mate = Engine.createState('6k1/6Q1/6K1/8/8/8/8/8 b - - 0 1');
+    assert.strictEqual(Engine.hasAnyLegalMove(mate), false);
+    assert.strictEqual(Engine.getGameStatus(mate).reason, 'checkmate');
+
+    var stale = Engine.createState('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1');
+    assert.strictEqual(Engine.hasAnyLegalMove(stale), false);
+    assert.strictEqual(Engine.getGameStatus(stale).reason, 'stalemate');
+});
+
 console.log('All ' + passed + ' engine & openings tests passed!');

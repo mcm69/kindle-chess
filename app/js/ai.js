@@ -535,6 +535,7 @@
             startTime: now,
             totalDeadline: now + maxTimeMs,
             sliceDeadline: now + SLICE_BUDGET_MS,
+            maxSliceMs: 0,
             nodes: 0,
             aborted: false,
             cancelled: false,
@@ -559,7 +560,7 @@
             job.aborted = true;
             return true;
         }
-        if ((job.nodes & 255) === 0) {
+        if ((job.nodes & 63) === 0) {
             var now = Date.now();
             if (now >= job.sliceDeadline || now >= job.totalDeadline) {
                 job.aborted = true;
@@ -873,6 +874,7 @@
                 score: job.bestScore,
                 depth: job.completedDepth,
                 nodes: job.nodes,
+                maxSliceMs: job.maxSliceMs,
                 source: source || 'search',
                 elapsedMs: Date.now() - job.startTime
             });
@@ -883,15 +885,22 @@
         if (job.cancelled || job.done) {
             return;
         }
-        var now = Date.now();
-        if (now >= job.totalDeadline && job.completedDepth >= 1) {
+        var sliceStart = Date.now();
+        if (sliceStart >= job.totalDeadline && job.completedDepth >= 1) {
             finishJob(job, onDone, 'search');
             return;
         }
 
         // Depth 1 runs with full initial slice budget so we always have a valid bestMove
-        job.sliceDeadline = Math.min(job.totalDeadline, now + SLICE_BUDGET_MS);
+        job.sliceDeadline = Math.min(job.totalDeadline, sliceStart + SLICE_BUDGET_MS);
         job.aborted = false;
+
+        function recordSlice() {
+            var dur = Date.now() - sliceStart;
+            if (dur > job.maxSliceMs) {
+                job.maxSliceMs = dur;
+            }
+        }
 
         var state = job.state;
         while (job.curDepth <= job.maxDepth) {
@@ -920,6 +929,7 @@
                 Engine.unmakeMove(state);
 
                 if (job.aborted) {
+                    recordSlice();
                     // Time slice or total deadline expired mid-move
                     if (Date.now() >= job.totalDeadline && job.completedDepth >= 1) {
                         finishJob(job, onDone, 'search');
@@ -954,6 +964,7 @@
 
             // Stop early if forced mate found at shallow depth
             if (job.bestScore >= MATE_THRESH && job.curDepth >= 2) {
+                recordSlice();
                 finishJob(job, onDone, 'search');
                 return;
             }
@@ -962,11 +973,13 @@
             job.rootIdx = 0;
 
             if (Date.now() >= job.totalDeadline) {
+                recordSlice();
                 finishJob(job, onDone, 'search');
                 return;
             }
         }
 
+        recordSlice();
         finishJob(job, onDone, 'search');
     }
 
@@ -1023,12 +1036,12 @@
 
         clearHeuristics();
 
-        // Start first slice on next tick so UI renders "Thinking..." cleanly first
+        // Yield ~45ms so the user's move paints cleanly on e-ink before AI work starts
         job.timerId = setTimeout(function () {
             job.startTime = Date.now();
             job.totalDeadline = job.startTime + job.maxTimeMs;
             runSlice(job, onDone);
-        }, 16);
+        }, 45);
 
         return {
             cancel: function () {

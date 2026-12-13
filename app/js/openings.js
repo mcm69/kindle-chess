@@ -98,6 +98,42 @@
         return state.hashHi + '_' + state.hashLo;
     }
 
+    function fastUciToMove(state, uci) {
+        if (!uci || uci.length < 4) { return 0; }
+        var from = Engine.algebraicToSquare(uci.slice(0, 2));
+        var to = Engine.algebraicToSquare(uci.slice(2, 4));
+        if (from < 0 || to < 0) { return 0; }
+        var piece = state.board[from];
+        if (!piece) { return 0; }
+        var pType = piece & Engine.TYPE_MASK;
+        var captured = state.board[to];
+        var flags = Engine.FLAG_NORMAL;
+        var promo = 0;
+
+        if (uci.length >= 5) {
+            var ch = uci.charAt(4).toLowerCase();
+            if (ch === 'q') { promo = Engine.QUEEN; }
+            else if (ch === 'r') { promo = Engine.ROOK; }
+            else if (ch === 'b') { promo = Engine.BISHOP; }
+            else if (ch === 'n') { promo = Engine.KNIGHT; }
+        }
+
+        if (pType === Engine.PAWN) {
+            if (to === state.epSquare && !captured) {
+                flags = Engine.FLAG_EP;
+                captured = ((state.turn === Engine.WHITE) ? Engine.BLACK : Engine.WHITE) | Engine.PAWN;
+            } else if (Math.abs((to >>> 4) - (from >>> 4)) === 2) {
+                flags = Engine.FLAG_PAWN_TWO;
+            }
+        } else if (pType === Engine.KING) {
+            var df = (to & 7) - (from & 7);
+            if (df === 2) { flags = Engine.FLAG_CASTLE_K; }
+            else if (df === -2) { flags = Engine.FLAG_CASTLE_Q; }
+        }
+
+        return Engine.packMove(from, to, promo, captured, flags);
+    }
+
     function buildIndex() {
         if (bookIndex) {
             return bookIndex;
@@ -112,7 +148,7 @@
             state = Engine.createState();
 
             for (j = 0; j < uciList.length; j++) {
-                move = Engine.uciToMove(state, uciList[j]);
+                move = fastUciToMove(state, uciList[j]);
                 if (!move) {
                     break;
                 }
@@ -144,6 +180,10 @@
         return bookIndex;
     }
 
+    function warmup() {
+        buildIndex();
+    }
+
     function probe(state, maxPly, biasTop) {
         if (typeof maxPly === 'number' && state.history.length >= maxPly) {
             return null;
@@ -154,15 +194,15 @@
             return null;
         }
 
-        // Verify at least one legal matching move
-        var legal = Engine.generateLegalMoves(state, false);
+        // Verify at least one legal matching move using single-square move gen
         var valid = [];
         var totalWeight = 0;
-        var i, j, e, w;
+        var i, j, e, w, fromMoves;
         for (i = 0; i < entries.length; i++) {
             e = entries[i];
-            for (j = 0; j < legal.length; j++) {
-                if (legal[j] === e.move) {
+            fromMoves = Engine.generateLegalMovesFrom(state, e.move & 127);
+            for (j = 0; j < fromMoves.length; j++) {
+                if (fromMoves[j] === e.move) {
                     w = biasTop ? (e.weight * e.weight) : e.weight;
                     valid.push({ move: e.move, uci: e.uci, weight: w, name: e.name });
                     totalWeight += w;
@@ -194,6 +234,7 @@
     }
 
     var ChessOpenings = {
+        warmup: warmup,
         probe: probe,
         getLineCount: getLineCount,
         getLines: getLines

@@ -312,20 +312,32 @@ input {
 }
 
 .sq-dot {
+    display: none;
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
     pointer-events: none;
     z-index: 4;
 }
 
-.sq-dot-svg,
-.sq-cap-svg {
+.sq-quiet .sq-dot {
     display: block;
-    width: 100%;
-    height: 100%;
+    top: 35%;
+    left: 35%;
+    width: 30%;
+    height: 30%;
+    border-radius: 50%;
+    background-color: #000000;
+    border: 2px solid #FFFFFF;
+}
+
+.sq-cap .sq-dot {
+    display: block;
+    top: 6%;
+    left: 6%;
+    width: 88%;
+    height: 88%;
+    border-radius: 50%;
+    background-color: transparent;
+    border: 4px solid #000000;
 }
 
 .sq-coord {
@@ -1038,6 +1050,8 @@ body.bw-mode .sq-coord {
     .sq-hint .sq-cue { border-width: 5px; }
     .sq-selected .sq-cue { border-width: 6px; }
     .sq-check .sq-cue { border-width: 6px; }
+    .sq-quiet .sq-dot { border-width: 3px; }
+    .sq-cap .sq-dot { border-width: 6px; }
     .sq-coord {
         font-size: 17px;
         padding: 1px 4px;
@@ -1194,6 +1208,8 @@ body.bw-mode .sq-coord {
     .sq-hint .sq-cue { top: 4px; left: 4px; right: 4px; bottom: 4px; border-width: 6px; }
     .sq-selected .sq-cue { border-width: 8px; }
     .sq-check .sq-cue { border-width: 8px; }
+    .sq-quiet .sq-dot { border-width: 5px; }
+    .sq-cap .sq-dot { border-width: 8px; }
     .sq-coord {
         font-size: 24px;
         padding: 2px 6px;
