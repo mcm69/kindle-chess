@@ -96,17 +96,23 @@
             }
 
             var pad = (pfW >= 1500) ? 32 : (pfW >= 900 ? 20 : 10);
-            var availW = Math.max(160, pfW - pad * 2);
+            var availW = Math.max(160, pfW - borderExtra - pad * 2);
             var availH = Math.max(160, pfH - topH - botH - infoH - infoMargin - borderExtra - pad);
             var boardSize = Math.floor(Math.min(availW, availH) / 8) * 8;
             var sqSize = boardSize / 8;
 
+            var totalW = boardSize + borderExtra;
             var totalContentH = topH + boardSize + borderExtra + botH + infoMargin + infoH;
             var topMargin = Math.max(0, Math.floor((pfH - totalContentH) / 2));
 
             boardAreaEl.style.top = topMargin + 'px';
-            boardAreaEl.style.width = boardSize + 'px';
-            boardAreaEl.style.left = Math.floor((pfW - boardSize) / 2) + 'px';
+            boardAreaEl.style.width = totalW + 'px';
+            boardAreaEl.style.left = Math.floor((pfW - totalW) / 2) + 'px';
+
+            if (boardWrapEl) {
+                boardWrapEl.style.width = boardSize + 'px';
+                boardWrapEl.style.height = boardSize + 'px';
+            }
 
             boardEl.style.width = boardSize + 'px';
             boardEl.style.height = boardSize + 'px';
