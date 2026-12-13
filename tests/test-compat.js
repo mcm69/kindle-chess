@@ -60,6 +60,17 @@ test('All app/js/*.js files parse cleanly and obey strict ES5-only rules', funct
                 'Forbidden ES6+/DOM pattern (' + rule.name + ') found in ' + file
             );
         }
+
+        // Strict ES5 forbids named function declarations inside non-function blocks (e.g. try/if/for)
+        var lines = clean.split('\n');
+        var ln;
+        for (ln = 0; ln < lines.length; ln++) {
+            assert.strictEqual(
+                /^\s{12,}function\s+[a-zA-Z_$][a-zA-Z0-9_$]*\s*\(/.test(lines[ln]),
+                false,
+                'Block-scoped function declaration at ' + file + ':' + (ln + 1)
+            );
+        }
     }
     console.log('    (Verified ' + files.length + ' JS files)');
 });

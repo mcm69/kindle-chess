@@ -920,9 +920,15 @@
         if (job.cancelled || job.done) {
             return;
         }
+        var sliceStart = Date.now();
+        function recordSlice() {
+            var dur = Date.now() - sliceStart;
+            if (dur > job.maxSliceMs) {
+                job.maxSliceMs = dur;
+            }
+        }
         try {
             job.sliceCount++;
-            var sliceStart = Date.now();
             if (sliceStart >= job.totalDeadline || job.sliceCount > job.maxSlices) {
                 finishJob(job, onDone, 'search');
                 return;
@@ -933,13 +939,6 @@
                 : job.sliceBudgetMs;
             job.sliceDeadline = Math.min(job.totalDeadline, sliceStart + budget);
             job.aborted = false;
-
-            function recordSlice() {
-                var dur = Date.now() - sliceStart;
-                if (dur > job.maxSliceMs) {
-                    job.maxSliceMs = dur;
-                }
-            }
 
             var state = job.state;
             while (job.curDepth <= job.maxDepth) {
