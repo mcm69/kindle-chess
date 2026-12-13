@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Chess</title>
+    <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+    <div id="app" class="app-root">
+        <div id="hud" class="hud-bar">
+            <div class="hud-row">
+                <div class="hud-metrics">
+                    <span id="hud-badge" class="mode-badge">VS AI</span>
+                    <span id="hud-metric" class="hud-metric">Move 1</span>
+                </div>
+                <div class="hud-actions">
+                    <button type="button" id="btn-new" class="btn-hud">New</button>
+                    <button type="button" id="btn-settings" class="btn-hud">Settings</button>
+                    <button type="button" id="btn-exit" class="btn-hud hidden">Exit</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="playfield" class="playfield">
+            <div id="board-area" class="board-area">
+                <div id="strip-top" class="player-strip">
+                    <div class="strip-table">
+                        <div class="strip-left">
+                            <span id="top-dot" class="turn-dot"></span>
+                            <span id="top-name" class="player-name">Black</span>
+                            <span id="top-status" class="status-pill hidden"></span>
+                        </div>
+                        <div class="strip-right">
+                            <span id="top-captured" class="captured-row"></span>
+                            <span id="top-diff" class="mat-diff"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="board-wrap" class="board-wrap">
+                    <div id="board-dom" class="board-dom"></div>
+                </div>
+
+                <div id="strip-bottom" class="player-strip">
+                    <div class="strip-table">
+                        <div class="strip-left">
+                            <span id="bot-dot" class="turn-dot"></span>
+                            <span id="bot-name" class="player-name">White</span>
+                            <span id="bot-status" class="status-pill hidden"></span>
+                        </div>
+                        <div class="strip-right">
+                            <span id="bot-captured" class="captured-row"></span>
+                            <span id="bot-diff" class="mat-diff"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="strip-info" class="info-strip">
+                    <div class="info-table">
+                        <div id="info-text" class="info-text">White to move</div>
+                        <div class="info-btn-cell">
+                            <button type="button" id="btn-info-action" class="btn-mini hidden">Next</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="drag-ghost" class="drag-ghost hidden"></div>
+            <div id="toast" class="toast hidden"></div>
+        </div>
+
+        <div id="action-bar" class="action-bar">
+            <div class="action-row">
+                <div class="action-cell"><button type="button" id="act-1" class="btn-action">Undo</button></div>
+                <div class="action-cell"><button type="button" id="act-2" class="btn-action">Hint</button></div>
+                <div class="action-cell"><button type="button" id="act-3" class="btn-action">Flip</button></div>
+                <div class="action-cell"><button type="button" id="act-4" class="btn-action">Moves</button></div>
+                <div class="action-cell"><button type="button" id="act-5" class="btn-action">Refresh</button></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- New Game / Mode Modal -->
+    <div id="modal-new" class="modal-backdrop hidden">
+        <div class="modal-wrap">
+            <div class="modal-cell">
+                <div class="modal-card">
+                    <div class="modal-header">
+                        <div class="modal-header-title"><h2>Play Chess</h2></div>
+                        <div class="modal-header-close"><button type="button" class="btn-close" data-close="modal-new">X</button></div>
+                    </div>
+                    <div class="modal-body">
+                        <div class="form-row">
+                            <div class="form-label">Game Mode</div>
+                            <div class="seg-group">
+                                <div class="seg-cell"><button type="button" id="mode-btn-ai" class="seg-btn active">vs AI</button></div>
+                                <div class="seg-cell"><button type="button" id="mode-btn-pass" class="seg-btn">Pass &amp; Play</button></div>
+                                <div class="seg-cell"><button type="button" id="mode-btn-puzzle" class="seg-btn">Puzzles</button></div>
+                            </div>
+                        </div>
+
+                        <div id="new-ai-opts">
+                            <div class="form-row">
+                                <div class="form-label">Play As</div>
+                                <div class="seg-group">
+                                    <div class="seg-cell"><button type="button" id="color-btn-white" class="seg-btn active">White</button></div>
+                                    <div class="seg-cell"><button type="button" id="color-btn-random" class="seg-btn">Random</button></div>
+                                    <div class="seg-cell"><button type="button" id="color-btn-black" class="seg-btn">Black</button></div>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-label">AI Strength</div>
+                                <div class="seg-group">
+                                    <div class="seg-cell"><button type="button" id="lvl-btn-1" class="seg-btn">Easy</button></div>
+                                    <div class="seg-cell"><button type="button" id="lvl-btn-2" class="seg-btn active">Casual</button></div>
+                                    <div class="seg-cell"><button type="button" id="lvl-btn-3" class="seg-btn">Club</button></div>
+                                    <div class="seg-cell"><button type="button" id="lvl-btn-4" class="seg-btn">Strong</button></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="new-pass-hint" class="form-hint hidden">
+                            Local 2-player tabletop game. Use the Flip button anytime to rotate the board.
+                        </div>
+                        <div id="new-puzzle-hint" class="form-hint hidden">
+                            1,750 curated offline tactics puzzles (Lichess CC0) across 7 themed books.
+                        </div>
+
+                        <div class="modal-stack-actions">
+                            <button type="button" id="btn-start-mode" class="btn-primary">Start New Game</button>
+                            <div id="active-game-controls" class="two-col-row hidden">
+                                <div class="two-col-cell"><button type="button" id="btn-offer-draw" class="btn-secondary">Offer Draw</button></div>
+                                <div class="two-col-cell"><button type="button" id="btn-resign" class="btn-secondary">Resign</button></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Pawn Promotion Modal -->
+    <div id="modal-promo" class="modal-backdrop hidden">
+        <div class="modal-wrap">
+            <div class="modal-cell">
+                <div class="modal-card promo-card">
+                    <div class="modal-header">
+                        <div class="modal-header-title"><h2>Promote Pawn</h2></div>
+                        <div class="modal-header-close"><button type="button" id="btn-promo-cancel" class="btn-close">X</button></div>
+                    </div>
+                    <div class="modal-body">
+                        <div class="promo-row">
+                            <div class="promo-cell"><button type="button" class="btn-promo" data-promo="5"><span class="promo-icon" id="promo-q"></span><span class="promo-label">Queen</span></button></div>
+                            <div class="promo-cell"><button type="button" class="btn-promo" data-promo="4"><span class="promo-icon" id="promo-r"></span><span class="promo-label">Rook</span></button></div>
+                            <div class="promo-cell"><button type="button" class="btn-promo" data-promo="3"><span class="promo-icon" id="promo-b"></span><span class="promo-label">Bishop</span></button></div>
+                            <div class="promo-cell"><button type="button" class="btn-promo" data-promo="2"><span class="promo-icon" id="promo-n"></span><span class="promo-label">Knight</span></button></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notation & Review Modal -->
+    <div id="modal-notation" class="modal-backdrop hidden">
+        <div class="modal-wrap">
+            <div class="modal-cell">
+                <div class="modal-card">
+                    <div class="modal-header">
+                        <div class="modal-header-title"><h2>Moves &amp; Export</h2></div>
+                        <div class="modal-header-close"><button type="button" class="btn-close" data-close="modal-notation">X</button></div>
+                    </div>
+                    <div class="modal-body">
+                        <div class="seg-group tabs-gap">
+                            <div class="seg-cell"><button type="button" id="tab-moves" class="seg-btn active">Move List</button></div>
+                            <div class="seg-cell"><button type="button" id="tab-export" class="seg-btn">PGN / FEN</button></div>
+                        </div>
+
+                        <div id="pane-moves">
+                            <div id="moves-scroll" class="moves-scroll">
+                                <table id="moves-table" class="moves-table"></table>
+                            </div>
+                            <div class="seg-group nav-gap">
+                                <div class="seg-cell"><button type="button" id="rev-first" class="seg-btn">|&lt;</button></div>
+                                <div class="seg-cell"><button type="button" id="rev-prev" class="seg-btn">&lt;</button></div>
+                                <div class="seg-cell"><button type="button" id="rev-next" class="seg-btn">&gt;</button></div>
+                                <div class="seg-cell"><button type="button" id="rev-last" class="seg-btn">&gt;|</button></div>
+                            </div>
+                            <div id="rev-hint" class="form-hint">Tap any move to inspect that board position.</div>
+                        </div>
+
+                        <div id="pane-export" class="hidden">
+                            <div class="form-row">
+                                <div class="form-label">Current FEN</div>
+                                <textarea id="export-fen" class="export-box export-fen" readonly="readonly"></textarea>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-label">PGN</div>
+                                <textarea id="export-pgn" class="export-box export-pgn" readonly="readonly"></textarea>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Puzzle Books Modal -->
+    <div id="modal-puzzles" class="modal-backdrop hidden">
+        <div class="modal-wrap">
+            <div class="modal-cell">
+                <div class="modal-card">
+                    <div class="modal-header">
+                        <div class="modal-header-title"><h2 id="puzzles-modal-title">Tactics Books</h2></div>
+                        <div class="modal-header-close"><button type="button" class="btn-close" data-close="modal-puzzles">X</button></div>
+                    </div>
+                    <div class="modal-body">
+                        <div class="streak-bar" id="puzzle-streak-bar">Streak: 0 · Best: 0 · Lichess CC0</div>
+
+                        <div id="puzzles-books-view">
+                            <div id="books-list" class="books-list"></div>
+                        </div>
+
+                        <div id="puzzles-grid-view" class="hidden">
+                            <div class="grid-toolbar">
+                                <div class="grid-toolbar-left">
+                                    <button type="button" id="btn-books-back" class="btn-small">&lt; Books</button>
+                                </div>
+                                <div class="grid-toolbar-right">
+                                    <button type="button" id="btn-next-unsolved" class="btn-small">Next Unsolved</button>
+                                </div>
+                            </div>
+                            <div id="puzzles-grid" class="puzzles-grid"></div>
+                            <div class="grid-pager">
+                                <button type="button" id="btn-grid-prev" class="btn-small">Prev</button>
+                                <span id="grid-page-label" class="pager-label">1 / 9</span>
+                                <button type="button" id="btn-grid-next" class="btn-small">Next</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="modal-settings" class="modal-backdrop hidden">
+        <div class="modal-wrap">
+            <div class="modal-cell">
+                <div class="modal-card">
+                    <div class="modal-header">
+                        <div class="modal-header-title"><h2>Settings</h2></div>
+                        <div class="modal-header-close"><button type="button" class="btn-close" data-close="modal-settings">X</button></div>
+                    </div>
+                    <div class="modal-body">
+                        <div class="form-row toggle-row">
+                            <div class="toggle-text">
+                                <div class="form-label">Fast Pure B&amp;W Mode</div>
+                                <div class="form-hint">Zero gray fills; switches dark squares to diagonal book hatch.</div>
+                            </div>
+                            <div class="toggle-btn-cell">
+                                <button type="button" id="toggle-purebw" class="btn-toggle">OFF</button>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-label">Dark Squares Style</div>
+                            <div class="seg-group">
+                                <div class="seg-cell"><button type="button" id="hatch-auto" class="seg-btn active">Auto (Gray / B&amp;W Hatch)</button></div>
+                                <div class="seg-cell"><button type="button" id="hatch-always" class="seg-btn">Always Book Hatch</button></div>
+                            </div>
+                        </div>
+
+                        <div class="form-row toggle-row">
+                            <div class="toggle-text">
+                                <div class="form-label">Legal Move Dots</div>
+                                <div class="form-hint">Show dots and capture corners when a piece is selected.</div>
+                            </div>
+                            <div class="toggle-btn-cell">
+                                <button type="button" id="toggle-dots" class="btn-toggle">ON</button>
+                            </div>
+                        </div>
+
+                        <div class="form-row toggle-row">
+                            <div class="toggle-text">
+                                <div class="form-label">Drag &amp; Drop Pieces</div>
+                                <div class="form-hint">Turn off for pure tap-to-move with stylus or finger.</div>
+                            </div>
+                            <div class="toggle-btn-cell">
+                                <button type="button" id="toggle-drag" class="btn-toggle">ON</button>
+                            </div>
+                        </div>
+
+                        <div class="form-row toggle-row">
+                            <div class="toggle-text">
+                                <div class="form-label">Board Coordinates (a-h, 1-8)</div>
+                                <div class="form-hint">Show algebraic rank and file labels along edge squares.</div>
+                            </div>
+                            <div class="toggle-btn-cell">
+                                <button type="button" id="toggle-coords" class="btn-toggle">ON</button>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-label">AI Match Record (W / D / L)</div>
+                            <div id="stats-summary" class="stats-summary"></div>
+                        </div>
+
+                        <div class="two-col-row">
+                            <div class="two-col-cell"><button type="button" id="btn-reset-data" class="btn-secondary">Reset Progress</button></div>
+                            <div class="two-col-cell"><button type="button" class="btn-primary no-top" data-close="modal-settings">Done</button></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="modal-gameover" class="modal-backdrop hidden">
+        <div class="modal-wrap">
+            <div class="modal-cell">
+                <div class="modal-card">
+                    <div class="modal-header">
+                        <div class="modal-header-title"><h2 id="go-title">Game Over</h2></div>
+                        <div class="modal-header-close"><button type="button" class="btn-close" data-close="modal-gameover">X</button></div>
+                    </div>
+                    <div class="modal-body">
+                        <div id="go-result" class="go-result">1-0</div>
+                        <div id="go-reason" class="go-reason">Checkmate</div>
+                        <div class="modal-stack-actions">
+                            <button type="button" id="btn-go-rematch" class="btn-primary">Rematch</button>
+                            <button type="button" id="btn-go-review" class="btn-secondary">Review Board</button>
+                            <button type="button" id="btn-go-new" class="btn-secondary">Change Mode</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="refresh-flash" class="refresh-flash hidden"></div>
+
+    <script src="js/kindle.js"></script>
+    <script src="js/engine.js"></script>
+    <script src="js/openings.js"></script>
+    <script src="js/ai.js"></script>
+    <script src="js/puzzles-data.js"></script>
+    <script src="js/puzzles.js"></script>
+    <script src="js/pieces.js"></script>
+    <script src="js/renderer.js"></script>
+    <script src="js/input.js"></script>
+    <script src="js/storage.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
