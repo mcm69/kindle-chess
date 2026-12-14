@@ -148,6 +148,35 @@ addTest('Reported turn-17 FEN finishes cleanly even under tight deadlines and sl
     });
 });
 
+addTest('Beginner (Easy) skips opening book, stays at depth <= 1, and varies moves', function (done) {
+    var start = Engine.createState();
+    AI.searchAsync(start, { level: 1 }, function (resStart) {
+        assert.strictEqual(resStart.source, 'search');
+        assert.ok(resStart.depth <= 1);
+        assert.ok(Engine.uciToMove(start, resStart.uci) !== 0);
+
+        var mid = Engine.createState('r2qkb1r/5pp1/p1n3bp/1pppP3/3P1BP1/P1P2N1P/3Q1P2/RN3RK1 b k - 0 17');
+        var seen = {};
+        var runs = 0;
+        function sample() {
+            if (runs >= 10) {
+                var distinct = Object.keys(seen).length;
+                assert.ok(distinct >= 2, 'Expected varied beginner moves, got ' + distinct);
+                done();
+                return;
+            }
+            AI.searchAsync(mid, { level: 1 }, function (r) {
+                assert.ok(r.depth <= 1);
+                assert.ok(Engine.uciToMove(mid, r.uci) !== 0);
+                seen[r.uci] = true;
+                runs++;
+                sample();
+            });
+        }
+        sample();
+    });
+});
+
 console.log('Running AI tests...');
 var idx = 0;
 function next() {

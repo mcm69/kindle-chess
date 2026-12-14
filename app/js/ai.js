@@ -69,10 +69,54 @@
     }());
 
     var LEVELS = {
-        1: { id: 1, label: 'Beginner', maxTimeMs: 120, maxDepth: 2, bookPly: 4, noise: 140, topPickProb: 0.25 },
-        2: { id: 2, label: 'Casual', maxTimeMs: 350, maxDepth: 3, bookPly: 8, noise: 45, topPickProb: 0.10 },
-        3: { id: 3, label: 'Intermediate', maxTimeMs: 900, maxDepth: 6, bookPly: 20, noise: 0, topPickProb: 0 },
-        4: { id: 4, label: 'Strong', maxTimeMs: 2000, maxDepth: 10, bookPly: 24, noise: 0, topPickProb: 0 }
+        1: {
+            id: 1,
+            label: 'Beginner',
+            maxTimeMs: 120,
+            maxDepth: 1,
+            useQuiescence: false,
+            bookPly: 0,
+            softmaxK: 6,
+            softmaxTemp: 160,
+            blunderProb: 0.22,
+            mercyBonus: true
+        },
+        2: {
+            id: 2,
+            label: 'Casual',
+            maxTimeMs: 250,
+            maxDepth: 2,
+            useQuiescence: true,
+            bookPly: 4,
+            softmaxK: 4,
+            softmaxTemp: 100,
+            blunderProb: 0,
+            mercyBonus: false
+        },
+        3: {
+            id: 3,
+            label: 'Intermediate',
+            maxTimeMs: 900,
+            maxDepth: 6,
+            useQuiescence: true,
+            bookPly: 20,
+            softmaxK: 0,
+            softmaxTemp: 0,
+            blunderProb: 0,
+            mercyBonus: false
+        },
+        4: {
+            id: 4,
+            label: 'Strong',
+            maxTimeMs: 2000,
+            maxDepth: 10,
+            useQuiescence: true,
+            bookPly: 24,
+            softmaxK: 0,
+            softmaxTemp: 0,
+            blunderProb: 0,
+            mercyBonus: false
+        }
     };
 
     // Tapered PeSTO piece values (index 1..6: P, N, B, R, Q, K)
@@ -517,9 +561,12 @@
         var lvl = LEVELS[opts.level] || LEVELS[3];
         var maxTimeMs = (typeof opts.maxTimeMs === 'number') ? opts.maxTimeMs : lvl.maxTimeMs;
         var maxDepth = (typeof opts.maxDepth === 'number') ? opts.maxDepth : lvl.maxDepth;
+        var useQuiescence = (typeof opts.useQuiescence === 'boolean') ? opts.useQuiescence : !!lvl.useQuiescence;
         var bookPly = (typeof opts.bookPly === 'number') ? opts.bookPly : lvl.bookPly;
-        var noise = (typeof opts.noise === 'number') ? opts.noise : lvl.noise;
-        var topPickProb = (typeof opts.topPickProb === 'number') ? opts.topPickProb : lvl.topPickProb;
+        var softmaxK = (typeof opts.softmaxK === 'number') ? opts.softmaxK : (lvl.softmaxK || 0);
+        var softmaxTemp = (typeof opts.softmaxTemp === 'number') ? opts.softmaxTemp : (lvl.softmaxTemp || 0);
+        var blunderProb = (typeof opts.blunderProb === 'number') ? opts.blunderProb : (lvl.blunderProb || 0);
+        var mercyBonus = (typeof opts.mercyBonus === 'boolean') ? opts.mercyBonus : !!lvl.mercyBonus;
         var sliceBudgetMs = (typeof opts.sliceBudgetMs === 'number' && opts.sliceBudgetMs > 0) ? opts.sliceBudgetMs : SLICE_BUDGET_MS;
 
         var state = Engine.cloneState(srcState);
@@ -530,9 +577,12 @@
             level: lvl.id,
             maxTimeMs: maxTimeMs,
             maxDepth: maxDepth,
+            useQuiescence: useQuiescence,
             bookPly: bookPly,
-            noise: noise,
-            topPickProb: topPickProb,
+            softmaxK: softmaxK,
+            softmaxTemp: softmaxTemp,
+            blunderProb: blunderProb,
+            mercyBonus: mercyBonus,
             sliceBudgetMs: sliceBudgetMs,
             startTime: now,
             totalDeadline: now + maxTimeMs,
@@ -639,12 +689,12 @@
         }
 
         var inCheck = Engine.isInCheck(state, state.turn);
-        if (inCheck && depth < 12) {
+        if (inCheck && job.useQuiescence && depth < 12) {
             depth++;
         }
 
         if (depth <= 0) {
-            return quiescence(job, alpha, beta, ply);
+            return job.useQuiescence ? quiescence(job, alpha, beta, ply) : evaluate(state);
         }
 
         var isPv = (beta - alpha) > 1;
@@ -813,51 +863,89 @@
     }
 
     function applyDifficultySelection(job) {
-        if (!job.noise && !job.topPickProb) {
+        if (!job.softmaxTemp && !job.blunderProb) {
             return job.bestMove;
         }
         var moves = job.rootMoves;
         if (moves.length <= 1) {
             return job.bestMove;
         }
-        // Collect candidate moves from last completed root scores if available
         if (job.lastCompletedPairs && job.lastCompletedPairs.length > 1) {
             var pairs = job.lastCompletedPairs.slice(0);
             pairs.sort(function (a, b) { return b.score - a.score; });
 
-            if (job.topPickProb > 0 && Math.random() < job.topPickProb) {
-                var topK = Math.min(3, pairs.length);
-                // Don't pick an obvious mate-blunder when a non-losing move exists
-                var pool = [];
-                var i;
-                for (i = 0; i < topK; i++) {
-                    if (pairs[0].score - pairs[i].score <= 220) {
-                        pool.push(pairs[i].move);
-                    }
-                }
-                if (pool.length > 0) {
-                    return pool[Math.floor(Math.random() * pool.length)];
-                }
+            // On Casual+ (no blunderProb), never skip a forced mate
+            if (pairs[0].score >= MATE_THRESH && job.blunderProb <= 0) {
+                return pairs[0].move;
             }
 
-            if (job.noise > 0) {
-                var bestNoisy = pairs[0].move;
-                var bestNoisyScore = -INF;
-                var k, noisy;
-                for (k = 0; k < pairs.length; k++) {
-                    // Never allow noise to throw away a forced mate or walk into mate
-                    if (pairs[0].score >= MATE_THRESH || pairs[k].score <= -MATE_THRESH) {
-                        noisy = pairs[k].score;
-                    } else {
-                        noisy = pairs[k].score + Math.round((Math.random() * 2 - 1) * job.noise);
-                    }
-                    if (noisy > bestNoisyScore) {
-                        bestNoisyScore = noisy;
-                        bestNoisy = pairs[k].move;
+            // Exclude immediate forced-mate blunders if safer moves exist
+            var safePairs = [];
+            var i;
+            if (pairs[0].score > -MATE_THRESH) {
+                for (i = 0; i < pairs.length; i++) {
+                    if (pairs[i].score > -MATE_THRESH) {
+                        safePairs.push(pairs[i]);
                     }
                 }
-                return bestNoisy;
             }
+            if (safePairs.length === 0) {
+                safePairs = pairs;
+            }
+            if (safePairs.length === 1) {
+                return safePairs[0].move;
+            }
+
+            var kLimit = job.softmaxK || 4;
+            var temp = job.softmaxTemp || 100;
+            var blunder = job.blunderProb || 0;
+
+            // Comeback softening when Beginner AI is already ahead by a minor piece or more
+            if (job.mercyBonus && evaluate(job.state) >= 300) {
+                kLimit += 4;
+                temp += 80;
+                blunder = Math.min(0.40, blunder + 0.12);
+            }
+
+            if (blunder > 0 && safePairs.length >= 3 && Math.random() < blunder) {
+                var blunderEnd = Math.min(safePairs.length, kLimit + 4);
+                var blunderPool = [];
+                for (i = 1; i < blunderEnd; i++) {
+                    if (safePairs[0].score - safePairs[i].score <= 550) {
+                        blunderPool.push(safePairs[i].move);
+                    }
+                }
+                if (blunderPool.length === 0) {
+                    blunderPool.push(safePairs[1].move);
+                    if (safePairs.length > 2) {
+                        blunderPool.push(safePairs[2].move);
+                    }
+                }
+                return blunderPool[Math.floor(Math.random() * blunderPool.length)];
+            }
+
+            // Top-K Softmax weighted sampling
+            var topCount = Math.min(kLimit, safePairs.length);
+            var bestScore = safePairs[0].score;
+            var weights = [];
+            var totalW = 0;
+            var w;
+            for (i = 0; i < topCount; i++) {
+                w = Math.exp((safePairs[i].score - bestScore) / temp);
+                weights.push(w);
+                totalW += w;
+            }
+            if (totalW > 0) {
+                var r = Math.random() * totalW;
+                var acc = 0;
+                for (i = 0; i < topCount; i++) {
+                    acc += weights[i];
+                    if (r <= acc) {
+                        return safePairs[i].move;
+                    }
+                }
+            }
+            return safePairs[0].move;
         }
         return job.bestMove;
     }
@@ -954,7 +1042,7 @@
                 while (job.rootIdx < job.rootMoves.length) {
                     var m = job.rootMoves[job.rootIdx];
                     var score;
-                    var fullWindow = (job.rootIdx === 0) || (job.noise > 0) || (job.topPickProb > 0);
+                    var fullWindow = (job.rootIdx === 0) || (job.softmaxTemp > 0) || (job.blunderProb > 0);
                     Engine.makeMove(state, m);
                     if (fullWindow) {
                         score = -negamax(job, job.curDepth - 1, -INF, INF, 1, true);
@@ -1123,9 +1211,12 @@
             level: 4,
             maxTimeMs: 500,
             maxDepth: 6,
+            useQuiescence: true,
             bookPly: 20,
-            noise: 0,
-            topPickProb: 0
+            softmaxK: 0,
+            softmaxTemp: 0,
+            blunderProb: 0,
+            mercyBonus: false
         }, onDone);
     }
 
